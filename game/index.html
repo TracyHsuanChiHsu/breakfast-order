@@ -166,7 +166,7 @@ function ask(word, from) {
   target = word; tries = 0; done = false; source = from;
   const n = Number(opt.n);
   const entry = BANK.find(b => b.lang === lang && b.w === word);
-  const list = makeChoices(word, lang, n, { bank: BANK.filter(b => b.lang === lang).map(b => b.w), custom: entry ? entry.custom : [] });
+  const list = makeChoices(word, lang, n, { bank: BANK.filter(b => b.lang === lang).map(b => b.w), custom: entry ? entry.custom : [], suggest: entry ? entry.suggest || [] : [] });
   const cards = $('cards');
   cards.className = `cards n${list.length} ${lang === 'en' ? 'en' : ''} ${Math.max(...list.map(w => w.length)) > (lang === 'en' ? 6 : 3) ? 'long' : ''}`;
   cards.innerHTML = list.map(w => `<button class="c" data-w="${esc(w)}">${esc(w)}</button>`).join('');
@@ -262,6 +262,7 @@ $('typeBox').onsubmit = e => { e.preventDefault(); ac(); const v = $('typed').va
 
 // ---------- 詞庫（Google 試算表）----------
 const DEFAULT_SHEET = '1TyAWxV8NSH1HubRxmILHpT0TUUZ62DMQP-gnB8UGoto';
+const SHEET_TABS = ['中文題庫', '英文題庫']; // 會讀的分頁名稱（另外一定會讀第一個分頁）
 let BANK = [];  // { w, lang, group, custom[] }
 const sheetId = () => localStorage.wgSheet || DEFAULT_SHEET;
 
@@ -279,10 +280,11 @@ function parseCSV(t) {
   return rows;
 }
 function rowsToBank(rows) {
-  let h = rows.findIndex(r => r.some(c => c.trim() === '詞'));
+  let h = rows.findIndex(r => r.some(c => ['詞', '單字', '生詞', 'word'].includes(c.trim())));
   const head = h >= 0 ? rows[h].map(c => c.trim()) : [];
-  const col = (name, d) => { const i = head.indexOf(name); return i >= 0 ? i : d; };
-  const cw = col('詞', 0), cl = col('語言', 1), cg = col('分組', 2), cc = col('自訂干擾選項', 3);
+  const col = (names, d) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return d; };
+  const cw = col(['詞', '單字', '生詞', 'word'], 0), cl = col(['語言', 'lang'], 1), cg = col(['分組', '課次', 'group'], 2);
+  const cc = col(['自訂干擾選項'], 3), cs = col(['建議干擾詞', '建議干擾選項'], -1);
   const out = [], seen = new Set();
   for (const r of rows.slice(h + 1)) {
     const raw = (r[cw] || '').trim();
@@ -291,7 +293,10 @@ function rowsToBank(rows) {
     const l = /^(en|英)/.test(l0) ? 'en' : /^(zh|中|國)/.test(l0) ? 'zh' : (/[一-鿿]/.test(raw) ? 'zh' : 'en');
     const w = l === 'en' ? cleanEn(raw) : cleanZh(raw);
     if (!w || seen.has(l + w)) continue; seen.add(l + w);
-    out.push({ w, lang: l, group: (r[cg] || '').trim() || '未分組', custom: (r[cc] || '').split(/[、,，\/／]/).map(x => x.trim()).filter(Boolean) });
+    const split = v => (v || '').split(/[、,，\/／;；]/).map(x => x.trim()).filter(Boolean);
+    // 自訂的放前面；建議干擾詞（Gemini 產生）過濾掉太短、差太多的
+    const near = x => { const c = l === 'en' ? cleanEn(x) : cleanZh(x); return c && c !== w && c.length >= 2 && Math.abs(c.length - w.length) <= 1 && (l === 'zh' ? c.length === w.length : !c.includes(' ')); };
+    out.push({ w, lang: l, group: (r[cg] || '').trim() || '未分組', custom: split(r[cc]), suggest: cs >= 0 ? split(r[cs]).filter(near) : [] });
   }
   return out;
 }
@@ -307,10 +312,15 @@ async function loadBank() {
   if (cache && cache.id === id) useBank(cache.bank, `上次下載的詞庫：${cache.bank.length} 個詞`);
   else if (!BANK.length) useBank(builtinBank(), '使用內建題庫');
   try {
-    const r = await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&_=${Date.now()}`);
-    const t = await r.text();
-    if (!r.ok || t.trimStart().startsWith('<')) throw new Error('試算表沒有開放「知道連結的人可以檢視」');
-    const bank = rowsToBank(parseCSV(t));
+    // 第一個分頁 + 指定名稱的分頁（名稱不存在時 Google 會回第一個分頁，重複的詞會被去掉）
+    const texts = await Promise.all(['', ...SHEET_TABS].map(async tab => {
+      const r = await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv${tab ? '&sheet=' + encodeURIComponent(tab) : ''}&_=${Date.now()}`);
+      const t = await r.text();
+      if (!r.ok || t.trimStart().startsWith('<')) throw new Error('試算表沒有開放「知道連結的人可以檢視」');
+      return t;
+    }));
+    const seen = new Set(), bank = [];
+    for (const t of texts) for (const b of rowsToBank(parseCSV(t))) if (!seen.has(b.lang + b.w)) { seen.add(b.lang + b.w); bank.push(b); }
     if (!bank.length) throw new Error('試算表裡沒有讀到詞');
     localStorage.wgBankCache = JSON.stringify({ id, at: Date.now(), bank });
     const zh = bank.filter(b => b.lang === 'zh').length;

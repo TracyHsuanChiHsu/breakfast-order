@@ -69,6 +69,7 @@
 
   // 依分數高低取，同分隨機
   function pick(target, scored, n, custom = []) {
+    for (const w of suggest) if (w && w !== target && !(scored.get(w) > 3)) scored.set(w, 3); // 試算表的建議干擾詞：跟真詞同級，混著出
     for (const w of custom) if (w && w !== target) scored.set(w, 10); // 試算表自訂的干擾選項優先
     const tiers = {};
     for (const [w, s] of scored) (tiers[s] = tiers[s] || []).push(w);
@@ -83,10 +84,11 @@
   function makeChoices(target, lang, n = 4, opts = {}) {
     const en = lang === 'en';
     const bank = [...new Set([...(opts.bank || []), ...(en ? D.EN_WORDS : D.ZH_WORDS)])];
-    custom = (opts.custom || []).map(w => en ? cleanEn(w) : cleanZh(w)).filter(Boolean);
+    const clean = a => (a || []).map(w => en ? cleanEn(w) : cleanZh(w)).filter(Boolean);
+    custom = clean(opts.custom); suggest = clean(opts.suggest);
     return en ? enChoices(target, n, bank) : zhChoices(target, n, bank);
   }
-  let custom = [];
+  let custom = [], suggest = [];
 
   const api = { makeChoices, cleanZh, cleanEn };
   if (typeof module !== 'undefined') module.exports = api; else root.WORD_GAME = api;
