@@ -106,6 +106,7 @@
   <label>選項數量 <select id="optN"><option value="2">2 個</option><option value="3">3 個</option><option value="4" selected>4 個</option></select></label>
   <label>答對後唸出來 <input type="checkbox" id="optSpeak" checked></label>
   <label>點錯時唸出點到的字 <input type="checkbox" id="optSpeakWrong" checked></label>
+  <label>隨機出題答對後自動下一題 <input type="checkbox" id="optAutoNext" checked></label>
   <h3 style="margin-top:16px">詞庫</h3>
   <div id="bankStatus">載入中…</div>
   <div class="row" style="justify-content:flex-start"><button class="small" id="reload">🔄 重新載入詞庫</button><a class="small" id="openSheet" target="_blank" style="text-decoration:none">📝 打開試算表</a></div>
@@ -148,19 +149,31 @@ const ding = () => tone([660, 880, 1320]);
 const boop = () => tone([300, 220], .12, 'sine');
 
 // ---------- 唸出來（系統語音）----------
-function speak(text, l = lang) {
-  if (!('speechSynthesis' in window)) return;
+function speak(text, l = lang, onend) {
+  if (!('speechSynthesis' in window)) { onend && onend(); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = l === 'en' ? 'en-US' : 'zh-TW';
   u.rate = l === 'en' ? .8 : .85;
   const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === u.lang);
   if (v) u.voice = v;
+  if (onend) { let fired = false; const f = () => { if (!fired) { fired = true; onend(); } }; u.onend = f; u.onerror = f; setTimeout(f, 4000); }
   speechSynthesis.speak(u);
+}
+
+// ---------- 答對後自動下一題 ----------
+let nextTimer = null;
+function cancelNext() { clearTimeout(nextTimer); nextTimer = null; const p = $('pauseNext'); if (p) p.remove(); }
+function scheduleNext(delay) {
+  cancelNext();
+  $('prompt').insertAdjacentHTML('beforeend', ' <button class="small" id="pauseNext" style="padding:4px 12px;font-size:14px">⏸ 等一下</button>');
+  $('pauseNext').onclick = () => { cancelNext(); const n = $('nextNote'); if (n) n.textContent = '休息一下，準備好再按「🔊 隨機出題」'; };
+  nextTimer = setTimeout(() => { nextTimer = null; ask(randomWord(), 'auto'); }, delay);
 }
 
 // ---------- 出題 ----------
 function ask(word, from) {
+  cancelNext();
   word = lang === 'en' ? cleanEn(word) : cleanZh(word);
   if (!word) { $('prompt').textContent = '沒聽清楚，再說一次 🙉'; return; }
   target = word; tries = 0; done = false; source = from;
@@ -184,7 +197,11 @@ $('cards').addEventListener('click', e => {
     done = true; b.classList.add('right'); ding(); confetti();
     if (tries === 0) { stars++; $('stars').textContent = stars; const s = $('stars'); s.classList.remove('pop'); void s.offsetWidth; s.classList.add('pop'); }
     $('prompt').innerHTML = ['答對了！🎉', '好棒！👏', '太厲害了！🌟', '你真聰明！💯'][Math.floor(Math.random() * 4)];
-    if (opt.speak) setTimeout(() => speak(target), 250);
+    const autoNext = opt.autoNext && source === 'auto';
+    if (autoNext) $('prompt').innerHTML += '<br><small id="nextNote" style="font-size:15px">下一題準備中…</small>';
+    else if (source === 'parent') $('prompt').innerHTML += '<br><small style="font-size:15px">大人再說下一個詞吧 🎤</small>';
+    if (opt.speak) setTimeout(() => speak(target, lang, autoNext ? () => scheduleNext(900) : null), 250);
+    else if (autoNext) scheduleNext(1800);
     record(tries === 0);
   } else {
     tries++; b.classList.add('wrong'); boop();
@@ -217,10 +234,17 @@ function randomWord() {
   const bank = wordsFor(lang, $('group').value);
   if (!bank.length) return (lang === 'en' ? DATA.EN_WORDS : DATA.ZH_WORDS)[0];
   const missed = Object.entries(miss).filter(([k]) => k.startsWith(lang + ':')).map(([k]) => k.slice(3)).filter(w => bank.includes(w));
-  if (missed.length && Math.random() < .35) return missed[Math.floor(Math.random() * missed.length)];
-  let w; do { w = bank[Math.floor(Math.random() * bank.length)]; } while (w === target && bank.length > 1);
-  return w;
+  const recent = hist.slice(0, 3).map(h => h.w);
+  const missPick = missed.filter(w => w !== target && !recent.includes(w));
+  if (missPick.length && Math.random() < .35) return missPick[Math.floor(Math.random() * missPick.length)];
+  // 洗牌輪流抽：整組都出過一輪才會重複
+  const key = lang + '|' + $('group').value + '|' + bank.length;
+  if (bagKey !== key) { bagKey = key; bag = []; }
+  bag = bag.filter(w => bank.includes(w));
+  if (!bag.length) { bag = bank.slice().sort(() => Math.random() - .5); if (bag.length > 1 && bag[bag.length - 1] === target) bag.unshift(bag.pop()); }
+  return bag.pop();
 }
+let bag = [], bagKey = '';
 $('auto').onclick = () => { ac(); ask(randomWord(), 'auto'); };
 $('again').onclick = () => target && speak(target);
 
@@ -232,6 +256,7 @@ if (!SR) { $('say').style.display = 'none'; $('prompt').textContent = '按 🔊 
 function listen() {
   if (!SR) return;
   ac();
+  cancelNext();
   if (listening) { rec && rec.stop(); return; }
   speechSynthesis?.cancel();
   rec = new SR();
@@ -340,7 +365,7 @@ function renderGroups() {
   sel.innerHTML = `<option value="">📚 全部（${total}）</option>` + Object.entries(groups).map(([g, n]) => `<option value="${esc(g)}">${esc(g)}（${n}）</option>`).join('');
   sel.value = groups[saved] ? saved : '';
 }
-$('group').onchange = e => { localStorage['wgGroup_' + lang] = e.target.value; };
+$('group').onchange = e => { localStorage['wgGroup_' + lang] = e.target.value; cancelNext(); };
 $('reload').onclick = loadBank;
 $('saveSheet').onclick = () => {
   const v = $('sheetUrl').value.trim(), m = v.match(/\/d\/([\w-]{20,})/) || v.match(/^([\w-]{20,})$/);
@@ -351,6 +376,7 @@ $('resetSheet').onclick = () => { localStorage.removeItem('wgSheet'); localStora
 
 // ---------- 語言、設定 ----------
 function setLang(l) {
+  cancelNext();
   lang = l; localStorage.wgLang = l;
   document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
   $('cards').innerHTML = ''; target = null; $('peek').innerHTML = ''; $('again').style.display = 'none';
@@ -365,11 +391,14 @@ $('optN').value = opt.n; $('optSpeak').checked = opt.speak; $('optSpeakWrong').c
 $('optN').onchange = e => { opt.n = Number(e.target.value); saveOpt(); };
 $('optSpeak').onchange = e => { opt.speak = e.target.checked; saveOpt(); };
 $('optSpeakWrong').onchange = e => { opt.speakWrong = e.target.checked; saveOpt(); };
+if (opt.autoNext === undefined) opt.autoNext = true;
+$('optAutoNext').checked = opt.autoNext;
+$('optAutoNext').onchange = e => { opt.autoNext = e.target.checked; saveOpt(); if (!opt.autoNext) cancelNext(); };
 function renderMiss() {
   const list = Object.entries(miss).filter(([k]) => k.startsWith(lang + ':')).sort((a, b) => b[1] - a[1]);
   $('miss').innerHTML = list.length ? list.map(([k, v]) => `<button data-k="${esc(k.slice(3))}">${esc(k.slice(3))} ×${v}</button>`).join('') : '<span class="note">還沒有，繼續加油！</span>';
 }
-$('gear').onclick = () => { renderMiss(); $('settings').showModal(); };
+$('gear').onclick = () => { cancelNext(); renderMiss(); $('settings').showModal(); };
 $('closeSet').onclick = () => $('settings').close();
 $('miss').onclick = e => { const w = e.target.dataset.k; if (w) { $('settings').close(); ac(); ask(w, 'auto'); } };
 $('resetMiss').onclick = () => { if (confirm('清除常錯紀錄？')) { for (const k of Object.keys(miss)) if (k.startsWith(lang + ':')) delete miss[k]; localStorage.wgMiss = JSON.stringify(miss); renderMiss(); } };
