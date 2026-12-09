@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>煎台</title>
+<style>
+  :root { --bg:#17130f; --card:#262019; --ink:#fff6e6; --mute:#a8957d; --egg:#f2b632; --red:#ff5a3c; --ok:#3fbf7a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; overflow:hidden; }
+  body { display:flex; flex-direction:column; }
+  .top { display:flex; align-items:center; gap:14px; padding:10px 16px; border-bottom:1px solid #3a3027; }
+  .top .count { font-size:22px; font-weight:800; }
+  .top .count span { color:var(--egg); }
+  .sum { flex:1; display:flex; gap:8px; overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
+  .sum b { background:#3a3027; border-radius:8px; padding:4px 10px; font-size:17px; font-weight:600; }
+  .sum b i { font-style:normal; color:var(--egg); margin-left:4px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--red); flex:none; }
+  .dot.live { background:var(--ok); }
+  .grid { flex:1; display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows:min-content; gap:12px; padding:12px; overflow-y:auto; align-content:start; }
+  .card { background:var(--card); border-radius:16px; padding:14px 16px 12px; display:flex; flex-direction:column; border-top:6px solid var(--egg); user-select:none; cursor:pointer; transition:transform .15s, opacity .3s; }
+  .card:active { transform:scale(.97); }
+  .card.fresh { animation:flash 1s ease 3; }
+  @keyframes flash { 50% { background:#4a3a1c; } }
+  .card.late { border-top-color:var(--red); }
+  .card.late .age { color:var(--red); }
+  .head { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
+  .num { font-size:34px; font-weight:900; line-height:1; }
+  .dine { font-size:15px; font-weight:700; padding:2px 10px; border-radius:20px; background:var(--ink); color:var(--bg); }
+  .dine.外帶 { background:var(--egg); }
+  .age { margin-left:auto; font-size:18px; color:var(--mute); font-variant-numeric:tabular-nums; }
+  .it { font-size:28px; font-weight:700; line-height:1.3; padding:4px 0; border-bottom:1px solid #352c23; }
+  .it:last-of-type { border-bottom:0; }
+  .it .q { color:var(--egg); margin-right:6px; }
+  .it .q.one { color:var(--mute); }
+  .it.drink { font-size:18px; font-weight:500; color:var(--mute); }
+  .it.drink .q { color:var(--mute); }
+  .mods { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 2px; }
+  .mods span { font-size:18px; font-weight:700; background:var(--red); color:#fff; border-radius:6px; padding:1px 8px; }
+  .it.drink .mods span { background:#3a3027; color:var(--mute); font-size:14px; font-weight:500; }
+  .raw { font-size:14px; color:var(--mute); margin-top:8px; }
+  .raw.only { font-size:24px; color:var(--ink); font-weight:700; }
+  .hint { font-size:13px; color:#6f6252; text-align:right; margin-top:6px; }
+  .empty { grid-column:1/-1; text-align:center; color:#5d5145; font-size:26px; padding-top:18vh; }
+  .done-bar { display:flex; gap:8px; padding:8px 12px; border-top:1px solid #3a3027; overflow-x:auto; align-items:center; min-height:52px; }
+  .done-bar small { color:var(--mute); flex:none; }
+  .done-bar button { flex:none; background:#2a2621; color:var(--mute); border:1px solid #3a3027; border-radius:10px; padding:6px 12px; font-size:16px; }
+  .ctrl { display:flex; gap:8px; }
+  .ctrl button { background:#3a3027; color:var(--ink); border:0; border-radius:8px; padding:6px 10px; font-size:14px; }
+  #gate { position:fixed; inset:0; background:rgba(23,19,15,.96); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; z-index:9; cursor:pointer; }
+  #gate h1 { font-size:42px; margin:0; }
+  #gate p { color:var(--mute); font-size:18px; margin:0; }
+</style>
+</head>
+<body>
+<div id="gate"><h1>🍳 點一下開始</h1><p>開啟新單提示音與全螢幕</p></div>
+
+<div class="top">
+  <span class="dot" id="dot" title="連線狀態"></span>
+  <div class="count">待做 <span id="n">0</span> 單</div>
+  <div class="sum" id="sum"></div>
+  <div class="ctrl">
+    <button id="drinks">飲料：顯示</button>
+    <button id="font">字 A+</button>
+  </div>
+</div>
+<div class="grid" id="grid"></div>
+<div class="done-bar" id="done"></div>
+
+<script src="menu.js"></script>
+<script src="parser.js"></script>
+<script>
+const { label } = BREAKFAST_PARSER;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const LATE_MIN = 6; // 超過幾分鐘標紅
+
+let orders = [], seen = new Set(), first = true;
+let showDrinks = localStorage.showDrinks !== '0';
+let scale = Number(localStorage.kScale || 1);
+
+// ---------- 提示音（要先點一下畫面才能出聲）----------
+let actx = null;
+function chime() {
+  if (!actx) return;
+  const t = actx.currentTime;
+  [880, 1320].forEach((f, i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = f; o.type = 'sine';
+    g.gain.setValueAtTime(0.0001, t + i * 0.18);
+    g.gain.exponentialRampToValueAtTime(0.5, t + i * 0.18 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.18 + 0.5);
+    o.connect(g).connect(actx.destination); o.start(t + i * 0.18); o.stop(t + i * 0.18 + 0.55);
+  });
+}
+$('gate').onclick = () => {
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  chime();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  navigator.wakeLock?.request('screen').catch(() => {});
+  $('gate').remove();
+};
+
+// ---------- 畫面 ----------
+function age(o) {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(o.time)) / 1000));
+  return { s, txt: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
+}
+
+function cardHTML(o) {
+  const a = age(o);
+  const items = o.items.filter(it => showDrinks || it.cat !== 'drink');
+  const list = items.map(it => `
+    <div class="it ${it.cat === 'drink' ? 'drink' : ''}">
+      <span class="q ${it.qty === 1 ? 'one' : ''}">${it.qty}×</span>${esc(label(it))}
+      ${it.mods.length ? `<div class="mods">${it.mods.map(m => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
+    </div>`).join('');
+  return `
+    <div class="card ${a.s > LATE_MIN * 60 ? 'late' : ''} ${o._fresh ? 'fresh' : ''}" data-id="${o.id}">
+      <div class="head"><span class="num">#${o.id}</span>${o.dine ? `<span class="dine ${o.dine}">${o.dine}</span>` : ''}<span class="age">${a.txt}</span></div>
+      ${list}
+      <div class="raw ${o.items.length ? '' : 'only'}">${o.items.length ? '🎙 ' : ''}${esc(o.raw)}</div>
+      <div class="hint">點兩下 = 出餐</div>
+    </div>`;
+}
+
+function render() {
+  const todo = orders.filter(o => o.status === 'new');
+  $('n').textContent = todo.length;
+  $('grid').innerHTML = todo.length ? todo.map(cardHTML).join('') : '<div class="empty">目前沒有單 ☕</div>';
+
+  // 上方彙總：煎台品項總數，方便一次煎
+  const tally = {};
+  for (const o of todo) for (const it of o.items) if (it.cat !== 'drink') tally[it.name] = (tally[it.name] || 0) + it.qty;
+  $('sum').innerHTML = Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<b>${esc(k)}<i>${v}</i></b>`).join('');
+
+  const done = orders.filter(o => o.status === 'done').slice(-8).reverse();
+  $('done').innerHTML = done.length ? '<small>已出餐（點了可復原）</small>' + done.map(o => `<button data-undo="${o.id}">#${o.id} ↩</button>`).join('') : '<small>已出餐的單會在這裡</small>';
+  orders.forEach(o => delete o._fresh);
+}
+
+function applyScale() { document.querySelector('.grid').style.zoom = scale; $('font').textContent = scale > 1.3 ? '字 A−' : '字 A+'; }
+
+// 點兩下出餐（避免油手誤觸）
+$('grid').addEventListener('dblclick', e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  c.style.opacity = .2;
+  fetch(`/api/orders/${c.dataset.id}/done`, { method: 'POST' });
+});
+let lastTap = { id: null, t: 0 };
+$('grid').addEventListener('touchend', e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  const now = Date.now();
+  if (lastTap.id === c.dataset.id && now - lastTap.t < 400) { e.preventDefault(); c.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); lastTap = { id: null, t: 0 }; }
+  else lastTap = { id: c.dataset.id, t: now };
+});
+$('done').addEventListener('click', e => {
+  const id = e.target.dataset.undo; if (id) fetch(`/api/orders/${id}/undo`, { method: 'POST' });
+});
+$('drinks').onclick = () => { showDrinks = !showDrinks; localStorage.showDrinks = showDrinks ? '1' : '0'; $('drinks').textContent = '飲料：' + (showDrinks ? '顯示' : '隱藏'); render(); };
+$('drinks').textContent = '飲料：' + (showDrinks ? '顯示' : '隱藏');
+$('font').onclick = () => { scale = scale > 1.3 ? 1 : +(scale + 0.2).toFixed(1); localStorage.kScale = scale; applyScale(); };
+applyScale();
+
+// ---------- 即時連線 ----------
+function connect() {
+  const es = new EventSource('/events');
+  es.onopen = () => $('dot').classList.add('live');
+  es.onerror = () => $('dot').classList.remove('live');
+  es.onmessage = e => {
+    const data = JSON.parse(e.data);
+    let isNew = false;
+    for (const o of data.orders) {
+      if (!seen.has(o.id)) { seen.add(o.id); if (!first && o.status === 'new') { o._fresh = true; isNew = true; } }
+    }
+    orders = data.orders; first = false;
+    render();
+    if (isNew) chime();
+  };
+}
+connect();
+setInterval(() => { // 每秒更新等待時間
+  document.querySelectorAll('.card').forEach(c => {
+    const o = orders.find(x => x.id == c.dataset.id); if (!o) return;
+    const a = age(o); c.querySelector('.age').textContent = a.txt; c.classList.toggle('late', a.s > LATE_MIN * 60);
+  });
+}, 1000);
+</script>
+</body>
+</html>
