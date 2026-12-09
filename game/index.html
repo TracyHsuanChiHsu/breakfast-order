@@ -57,6 +57,8 @@
   .yay span { position:absolute; font-size:34px; animation:fly 1.2s ease-out forwards; }
   @keyframes fly { to { transform:translate(var(--x), var(--y)) rotate(var(--r)); opacity:0; } }
 
+  .groupbar { display:flex; justify-content:center; padding:4px 16px 0; }
+  .groupbar select { font-family:inherit; font-size:17px; font-weight:700; color:var(--ink); background:#ffe7a8; border:0; border-radius:999px; padding:8px 14px; max-width:100%; }
   footer { padding:8px 16px 16px; }
   .hist { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; font-size:15px; }
   .hist span { background:#fff; border-radius:999px; padding:3px 10px; }
@@ -67,6 +69,9 @@
   dialog h3 { margin:0 0 12px; }
   dialog label { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f0e3c4; font-size:17px; }
   dialog select { font-size:16px; padding:4px 8px; }
+  .sheet { display:flex; gap:6px; margin:6px 0; }
+  .sheet input { flex:1; min-width:0; font-size:15px; padding:8px 10px; border-radius:10px; border:1px solid #f0d9a6; }
+  #bankStatus { font-size:14px; color:var(--mute); margin:4px 0; }
   .miss { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 12px; }
   .miss button { border:0; background:#ffe1e5; border-radius:999px; padding:6px 12px; font-size:16px; }
   .note { color:var(--mute); font-size:13px; line-height:1.6; }
@@ -79,6 +84,7 @@
   <div class="stars">⭐ <span id="stars">0</span></div>
   <button class="gear" id="gear" aria-label="設定">⚙️</button>
 </header>
+<div class="groupbar"><select id="group" aria-label="題目範圍"></select></div>
 
 <main class="stage">
   <div class="prompt" id="prompt">大人按 🎤 說一個詞，小朋友來找找看！</div>
@@ -100,6 +106,12 @@
   <label>選項數量 <select id="optN"><option value="2">2 個</option><option value="3">3 個</option><option value="4" selected>4 個</option></select></label>
   <label>答對後唸出來 <input type="checkbox" id="optSpeak" checked></label>
   <label>點錯時唸出點到的字 <input type="checkbox" id="optSpeakWrong" checked></label>
+  <h3 style="margin-top:16px">詞庫</h3>
+  <div id="bankStatus">載入中…</div>
+  <div class="row" style="justify-content:flex-start"><button class="small" id="reload">🔄 重新載入詞庫</button><a class="small" id="openSheet" target="_blank" style="text-decoration:none">📝 打開試算表</a></div>
+  <p class="note">想用自己的詞庫：複製試算表後，把「共用」設成知道連結的人可以檢視，網址貼在下面。</p>
+  <div class="sheet"><input id="sheetUrl" placeholder="貼上 Google 試算表網址"><button class="small" id="saveSheet">套用</button></div>
+  <button class="small" id="resetSheet" style="font-size:13px">恢復預設詞庫</button>
   <h3 style="margin-top:16px">常錯的詞 <small class="note">（點一下直接考）</small></h3>
   <div class="miss" id="miss"></div>
   <div class="row" style="justify-content:space-between"><button class="small" id="resetMiss">清除紀錄</button><button class="small" id="closeSet">好了</button></div>
@@ -153,7 +165,8 @@ function ask(word, from) {
   if (!word) { $('prompt').textContent = '沒聽清楚，再說一次 🙉'; return; }
   target = word; tries = 0; done = false; source = from;
   const n = Number(opt.n);
-  const list = makeChoices(word, lang, n);
+  const entry = BANK.find(b => b.lang === lang && b.w === word);
+  const list = makeChoices(word, lang, n, { bank: BANK.filter(b => b.lang === lang).map(b => b.w), custom: entry ? entry.custom : [] });
   const cards = $('cards');
   cards.className = `cards n${list.length} ${lang === 'en' ? 'en' : ''} ${Math.max(...list.map(w => w.length)) > (lang === 'en' ? 6 : 3) ? 'long' : ''}`;
   cards.innerHTML = list.map(w => `<button class="c" data-w="${esc(w)}">${esc(w)}</button>`).join('');
@@ -201,8 +214,9 @@ function confetti() {
 
 // 隨機出題：常錯的詞比較容易被抽到
 function randomWord() {
-  const bank = lang === 'en' ? DATA.EN_WORDS : DATA.ZH_WORDS;
-  const missed = Object.entries(miss).filter(([k]) => k.startsWith(lang + ':')).map(([k]) => k.slice(3));
+  const bank = wordsFor(lang, $('group').value);
+  if (!bank.length) return (lang === 'en' ? DATA.EN_WORDS : DATA.ZH_WORDS)[0];
+  const missed = Object.entries(miss).filter(([k]) => k.startsWith(lang + ':')).map(([k]) => k.slice(3)).filter(w => bank.includes(w));
   if (missed.length && Math.random() < .35) return missed[Math.floor(Math.random() * missed.length)];
   let w; do { w = bank[Math.floor(Math.random() * bank.length)]; } while (w === target && bank.length > 1);
   return w;
@@ -246,6 +260,85 @@ $('say').onclick = listen;
 $('kb').onclick = () => { $('typeBox').classList.toggle('show'); if ($('typeBox').classList.contains('show')) $('typed').focus(); };
 $('typeBox').onsubmit = e => { e.preventDefault(); ac(); const v = $('typed').value; $('typed').value = ''; $('typed').blur(); ask(v, 'typed'); };
 
+// ---------- 詞庫（Google 試算表）----------
+const DEFAULT_SHEET = '1TyAWxV8NSH1HubRxmILHpT0TUUZ62DMQP-gnB8UGoto';
+let BANK = [];  // { w, lang, group, custom[] }
+const sheetId = () => localStorage.wgSheet || DEFAULT_SHEET;
+
+function parseCSV(t) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function rowsToBank(rows) {
+  let h = rows.findIndex(r => r.some(c => c.trim() === '詞'));
+  const head = h >= 0 ? rows[h].map(c => c.trim()) : [];
+  const col = (name, d) => { const i = head.indexOf(name); return i >= 0 ? i : d; };
+  const cw = col('詞', 0), cl = col('語言', 1), cg = col('分組', 2), cc = col('自訂干擾選項', 3);
+  const out = [], seen = new Set();
+  for (const r of rows.slice(h + 1)) {
+    const raw = (r[cw] || '').trim();
+    if (!raw || raw.startsWith('#')) continue;
+    const l0 = (r[cl] || '').trim().toLowerCase();
+    const l = /^(en|英)/.test(l0) ? 'en' : /^(zh|中|國)/.test(l0) ? 'zh' : (/[一-鿿]/.test(raw) ? 'zh' : 'en');
+    const w = l === 'en' ? cleanEn(raw) : cleanZh(raw);
+    if (!w || seen.has(l + w)) continue; seen.add(l + w);
+    out.push({ w, lang: l, group: (r[cg] || '').trim() || '未分組', custom: (r[cc] || '').split(/[、,，\/／]/).map(x => x.trim()).filter(Boolean) });
+  }
+  return out;
+}
+function builtinBank() {
+  return [...DATA.ZH_WORDS.map(w => ({ w, lang: 'zh', group: '內建', custom: [] })), ...DATA.EN_WORDS.map(w => ({ w, lang: 'en', group: '內建', custom: [] }))];
+}
+function useBank(bank, status) { BANK = bank; $('bankStatus').textContent = status; renderGroups(); }
+async function loadBank() {
+  const id = sheetId();
+  $('openSheet').href = `https://docs.google.com/spreadsheets/d/${id}/edit`;
+  $('sheetUrl').value = localStorage.wgSheet ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '';
+  let cache = null; try { cache = JSON.parse(localStorage.wgBankCache || 'null'); } catch {}
+  if (cache && cache.id === id) useBank(cache.bank, `上次下載的詞庫：${cache.bank.length} 個詞`);
+  else if (!BANK.length) useBank(builtinBank(), '使用內建題庫');
+  try {
+    const r = await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&_=${Date.now()}`);
+    const t = await r.text();
+    if (!r.ok || t.trimStart().startsWith('<')) throw new Error('試算表沒有開放「知道連結的人可以檢視」');
+    const bank = rowsToBank(parseCSV(t));
+    if (!bank.length) throw new Error('試算表裡沒有讀到詞');
+    localStorage.wgBankCache = JSON.stringify({ id, at: Date.now(), bank });
+    const zh = bank.filter(b => b.lang === 'zh').length;
+    useBank(bank, `✅ 試算表詞庫：國字 ${zh} 個、英文 ${bank.length - zh} 個（${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })} 更新）`);
+  } catch (e) {
+    const msg = e.message.includes('fetch') ? '連不上網路' : e.message;
+    $('bankStatus').textContent = `⚠ 讀不到試算表（${msg}），${cache && cache.id === id ? '先用上次下載的詞庫' : '先用內建題庫'}`;
+  }
+}
+function wordsFor(l, g) { return BANK.filter(b => b.lang === l && (!g || b.group === g)).map(b => b.w); }
+function renderGroups() {
+  const sel = $('group'); if (!sel) return;
+  const groups = {};
+  for (const b of BANK) if (b.lang === lang) groups[b.group] = (groups[b.group] || 0) + 1;
+  const total = Object.values(groups).reduce((a, b) => a + b, 0);
+  const saved = localStorage['wgGroup_' + lang] || '';
+  sel.innerHTML = `<option value="">📚 全部（${total}）</option>` + Object.entries(groups).map(([g, n]) => `<option value="${esc(g)}">${esc(g)}（${n}）</option>`).join('');
+  sel.value = groups[saved] ? saved : '';
+}
+$('group').onchange = e => { localStorage['wgGroup_' + lang] = e.target.value; };
+$('reload').onclick = loadBank;
+$('saveSheet').onclick = () => {
+  const v = $('sheetUrl').value.trim(), m = v.match(/\/d\/([\w-]{20,})/) || v.match(/^([\w-]{20,})$/);
+  if (!m) { alert('看不懂這個網址，請貼 Google 試算表的網址'); return; }
+  localStorage.wgSheet = m[1]; localStorage.removeItem('wgBankCache'); loadBank();
+};
+$('resetSheet').onclick = () => { localStorage.removeItem('wgSheet'); localStorage.removeItem('wgBankCache'); loadBank(); };
+
 // ---------- 語言、設定 ----------
 function setLang(l) {
   lang = l; localStorage.wgLang = l;
@@ -253,6 +346,7 @@ function setLang(l) {
   $('cards').innerHTML = ''; target = null; $('peek').innerHTML = ''; $('again').style.display = 'none';
   $('prompt').textContent = l === 'en' ? '大人按 🎤 說一個英文單字！' : '大人按 🎤 說一個詞，小朋友來找找看！';
   $('typed').placeholder = l === 'en' ? '輸入英文單字' : '輸入要考的詞';
+  renderGroups();
 }
 document.querySelectorAll('.lang button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
@@ -271,6 +365,7 @@ $('miss').onclick = e => { const w = e.target.dataset.k; if (w) { $('settings').
 $('resetMiss').onclick = () => { if (confirm('清除常錯紀錄？')) { for (const k of Object.keys(miss)) if (k.startsWith(lang + ':')) delete miss[k]; localStorage.wgMiss = JSON.stringify(miss); renderMiss(); } };
 
 setLang(lang);
+loadBank();
 if (!SR) $('prompt').textContent = '按 🔊 隨機出題，或用打字出題！';
 speechSynthesis?.getVoices();
 </script>

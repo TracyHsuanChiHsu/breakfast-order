@@ -18,12 +18,12 @@
     return w.join(' ');
   }
 
-  function zhChoices(target, n) {
+  function zhChoices(target, n, bank) {
     const scored = new Map(); // word → score
     const add = (w, s) => { if (w && w !== target && (!scored.has(w) || scored.get(w) < s)) scored.set(w, s); };
     const chars = [...target];
     // 1. 題庫裡的真詞：同位置用了同字或易混字（例：大樹 ↔ 讀書）
-    for (const w of D.ZH_WORDS) {
+    for (const w of bank) {
       if (w.length !== target.length || w === target) continue;
       let hit = 0;
       [...w].forEach((c, i) => { if (c === chars[i]) hit += 1; else if (conf(chars[i]).includes(c)) hit += 2; });
@@ -34,12 +34,12 @@
       for (const o of conf(c)) { const v = chars.slice(); v[i] = o; add(v.join(''), 3); }
     });
     // 3. 還不夠：同長度的隨機詞，再不夠就換成隨機常用字
-    for (const w of shuffle(D.ZH_WORDS)) if (w.length === target.length) add(w, 1);
-    const pool = [...new Set(D.ZH_WORDS.join(''))];
+    for (const w of shuffle(bank)) if (w.length === target.length) add(w, 1);
+    const pool = [...new Set(bank.join(''))];
     for (let k = 0; scored.size < n * 3 && k < 50; k++) {
       const v = chars.slice(); v[Math.floor(Math.random() * v.length)] = pool[Math.floor(Math.random() * pool.length)]; add(v.join(''), 0);
     }
-    return pick(target, scored, n);
+    return pick(target, scored, n, custom);
   }
 
   function edit(a, b) {
@@ -50,10 +50,10 @@
     return d[a.length][b.length];
   }
 
-  function enChoices(target, n) {
+  function enChoices(target, n, bank) {
     const scored = new Map();
     const add = (w, s) => { if (w && w !== target && (!scored.has(w) || scored.get(w) < s)) scored.set(w, s); };
-    for (const w of D.EN_WORDS) {
+    for (const w of bank) {
       const e = edit(w, target);
       if (e === 1) add(w, 3); else if (e === 2 && Math.abs(w.length - target.length) <= 1) add(w, 2);
     }
@@ -63,12 +63,13 @@
       const set = V.includes(ch) ? V : i === 0 ? C : '';
       for (const o of set) if (o !== ch) add(target.slice(0, i) + o + target.slice(i + 1), 1);
     });
-    for (const w of shuffle(D.EN_WORDS)) add(w, 0);
-    return pick(target, scored, n);
+    for (const w of shuffle(bank)) add(w, 0);
+    return pick(target, scored, n, custom);
   }
 
   // 依分數高低取，同分隨機
-  function pick(target, scored, n) {
+  function pick(target, scored, n, custom = []) {
+    for (const w of custom) if (w && w !== target) scored.set(w, 10); // 試算表自訂的干擾選項優先
     const tiers = {};
     for (const [w, s] of scored) (tiers[s] = tiers[s] || []).push(w);
     const out = [];
@@ -78,7 +79,14 @@
     return shuffle([target, ...out]);
   }
 
-  function makeChoices(target, lang, n = 4) { return lang === 'en' ? enChoices(target, n) : zhChoices(target, n); }
+  // opts.bank：可用來當干擾選項的詞（預設內建題庫）；opts.custom：自訂干擾選項
+  function makeChoices(target, lang, n = 4, opts = {}) {
+    const en = lang === 'en';
+    const bank = [...new Set([...(opts.bank || []), ...(en ? D.EN_WORDS : D.ZH_WORDS)])];
+    custom = (opts.custom || []).map(w => en ? cleanEn(w) : cleanZh(w)).filter(Boolean);
+    return en ? enChoices(target, n, bank) : zhChoices(target, n, bank);
+  }
+  let custom = [];
 
   const api = { makeChoices, cleanZh, cleanEn };
   if (typeof module !== 'undefined') module.exports = api; else root.WORD_GAME = api;
