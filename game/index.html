@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#fff4d6">
+<title>聽聽看，選選看｜認字遊戲</title>
+<style>
+  :root { --bg:#fff4d6; --ink:#3b2a1a; --mute:#9a8467; --card:#fff; --sun:#ffb800; --sky:#4cb8ff; --grass:#3cc46a; --berry:#ff5d73; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--ink); font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
+  body { display:flex; flex-direction:column; min-height:100vh; min-height:100dvh; user-select:none; -webkit-user-select:none; }
+  button { font-family:inherit; color:inherit; }
+
+  header { display:flex; align-items:center; gap:10px; padding:12px 16px 4px; }
+  .lang { display:flex; background:#ffe7a8; border-radius:999px; padding:4px; }
+  .lang button { border:0; background:none; font-size:16px; font-weight:800; padding:8px 14px; border-radius:999px; }
+  .lang button.on { background:#fff; box-shadow:0 2px 0 rgba(0,0,0,.08); }
+  .stars { margin-left:auto; font-size:22px; font-weight:900; white-space:nowrap; }
+  .stars span { display:inline-block; }
+  .stars span.pop { animation:pop .5s; }
+  @keyframes pop { 50% { transform:scale(1.6) rotate(-10deg); } }
+  .gear { border:0; background:none; font-size:22px; padding:4px; }
+
+  .stage { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 16px; gap:16px; }
+  .prompt { font-size:20px; font-weight:700; color:var(--mute); text-align:center; min-height:1.5em; }
+  .prompt b { color:var(--ink); }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:14px; width:100%; max-width:560px; }
+  .cards.n2 { grid-template-columns:1fr 1fr; }
+  .cards.n3 { grid-template-columns:1fr 1fr 1fr; }
+  .c { background:var(--card); border:0; border-radius:24px; min-height:130px; font-size:56px; font-weight:800; letter-spacing:.06em;
+       box-shadow:0 6px 0 #f0d9a6; padding:12px 6px; line-height:1.15; word-break:keep-all; transition:transform .1s; font-family:"Kaiti TC","BiauKai","DFKai-SB","TW-Kai","PingFang TC",serif; }
+  .cards.en .c { font-family:"Avenir Next","Nunito","Arial Rounded MT Bold",sans-serif; letter-spacing:.02em; font-size:46px; }
+  .cards.long .c { font-size:40px; }
+  .c:active { transform:translateY(4px); box-shadow:0 2px 0 #f0d9a6; }
+  .c.right { background:var(--grass); color:#fff; box-shadow:0 6px 0 #279a4e; animation:pop .5s; }
+  .c.wrong { background:#ffe1e5; color:#d9b3ba; box-shadow:0 6px 0 #f3c2ca; animation:shake .4s; }
+  @keyframes shake { 20%,60% { transform:translateX(-10px); } 40%,80% { transform:translateX(10px); } }
+
+  .big { border:0; border-radius:999px; font-size:22px; font-weight:900; padding:18px 28px; display:flex; align-items:center; gap:10px; box-shadow:0 5px 0 rgba(0,0,0,.15); }
+  .big:active { transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.15); }
+  #say { background:var(--berry); color:#fff; }
+  #say.listening { animation:breathe 1s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform:scale(1.06); background:#ff3d58; } }
+  #auto { background:var(--sky); color:#fff; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+  .small { border:0; background:#ffe7a8; border-radius:999px; padding:10px 16px; font-size:16px; font-weight:700; }
+  #typeBox { display:none; gap:8px; width:100%; max-width:420px; }
+  #typeBox.show { display:flex; }
+  #typeBox input { flex:1; font-size:20px; padding:10px 14px; border-radius:14px; border:2px solid #ffd77a; background:#fff; }
+  .peek { color:var(--mute); font-size:14px; }
+  .peek i { font-style:normal; filter:blur(6px); transition:filter .2s; }
+  .peek i.show { filter:none; }
+
+  .yay { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
+  .yay span { position:absolute; font-size:34px; animation:fly 1.2s ease-out forwards; }
+  @keyframes fly { to { transform:translate(var(--x), var(--y)) rotate(var(--r)); opacity:0; } }
+
+  footer { padding:8px 16px 16px; }
+  .hist { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; font-size:15px; }
+  .hist span { background:#fff; border-radius:999px; padding:3px 10px; }
+  .hist span.x { background:#ffe1e5; }
+
+  dialog { border:0; border-radius:20px; padding:20px; max-width:420px; width:92vw; background:#fffaf0; color:var(--ink); }
+  dialog::backdrop { background:rgba(59,42,26,.4); }
+  dialog h3 { margin:0 0 12px; }
+  dialog label { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f0e3c4; font-size:17px; }
+  dialog select { font-size:16px; padding:4px 8px; }
+  .miss { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 12px; }
+  .miss button { border:0; background:#ffe1e5; border-radius:999px; padding:6px 12px; font-size:16px; }
+  .note { color:var(--mute); font-size:13px; line-height:1.6; }
+  @media (max-width:380px) { .c { font-size:44px; min-height:110px; } .cards.en .c { font-size:36px; } .big { font-size:19px; padding:15px 20px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="lang"><button data-lang="zh" class="on">國字</button><button data-lang="en">English</button></div>
+  <div class="stars">⭐ <span id="stars">0</span></div>
+  <button class="gear" id="gear" aria-label="設定">⚙️</button>
+</header>
+
+<main class="stage">
+  <div class="prompt" id="prompt">大人按 🎤 說一個詞，小朋友來找找看！</div>
+  <div class="cards" id="cards"></div>
+  <div class="peek" id="peek"></div>
+  <div class="row" id="controls">
+    <button class="big" id="say">🎤 大人說</button>
+    <button class="big" id="auto">🔊 隨機出題</button>
+  </div>
+  <div class="row"><button class="small" id="again" style="display:none">🔊 再聽一次</button><button class="small" id="kb">⌨️ 打字出題</button></div>
+  <form id="typeBox"><input id="typed" placeholder="輸入要考的詞" autocomplete="off" enterkeyhint="go"><button class="small">出題</button></form>
+</main>
+
+<footer><div class="hist" id="hist"></div></footer>
+<div class="yay" id="yay"></div>
+
+<dialog id="settings">
+  <h3>設定</h3>
+  <label>選項數量 <select id="optN"><option value="2">2 個</option><option value="3">3 個</option><option value="4" selected>4 個</option></select></label>
+  <label>答對後唸出來 <input type="checkbox" id="optSpeak" checked></label>
+  <label>點錯時唸出點到的字 <input type="checkbox" id="optSpeakWrong" checked></label>
+  <h3 style="margin-top:16px">常錯的詞 <small class="note">（點一下直接考）</small></h3>
+  <div class="miss" id="miss"></div>
+  <div class="row" style="justify-content:space-between"><button class="small" id="resetMiss">清除紀錄</button><button class="small" id="closeSet">好了</button></div>
+  <p class="note">🎤 需要麥克風權限（iPhone 用 Safari、Android 用 Chrome）。沒有麥克風也能用「隨機出題」或「打字出題」。</p>
+</dialog>
+
+<script src="words.js"></script>
+<script src="choices.js"></script>
+<script>
+const { makeChoices, cleanZh, cleanEn } = WORD_GAME;
+const DATA = WORD_GAME_DATA;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+
+let lang = localStorage.wgLang || 'zh';
+let stars = 0, target = null, tries = 0, done = false, source = '';
+const hist = [];
+const miss = JSON.parse(localStorage.wgMiss || '{}'); // { 'zh:大樹': 2 }
+const opt = JSON.parse(localStorage.wgOpt || '{"n":4,"speak":true,"speakWrong":true}');
+
+// ---------- 音效（WebAudio）----------
+let actx = null;
+function ac() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); return actx; }
+function tone(freqs, step = .1, type = 'triangle') {
+  const a = ac(), t = a.currentTime;
+  freqs.forEach((f, i) => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t + i * step); g.gain.exponentialRampToValueAtTime(.35, t + i * step + .02); g.gain.exponentialRampToValueAtTime(.0001, t + i * step + .3);
+    o.connect(g).connect(a.destination); o.start(t + i * step); o.stop(t + i * step + .32);
+  });
+}
+const ding = () => tone([660, 880, 1320]);
+const boop = () => tone([300, 220], .12, 'sine');
+
+// ---------- 唸出來（系統語音）----------
+function speak(text, l = lang) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = l === 'en' ? 'en-US' : 'zh-TW';
+  u.rate = l === 'en' ? .8 : .85;
+  const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === u.lang);
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+// ---------- 出題 ----------
+function ask(word, from) {
+  word = lang === 'en' ? cleanEn(word) : cleanZh(word);
+  if (!word) { $('prompt').textContent = '沒聽清楚，再說一次 🙉'; return; }
+  target = word; tries = 0; done = false; source = from;
+  const n = Number(opt.n);
+  const list = makeChoices(word, lang, n);
+  const cards = $('cards');
+  cards.className = `cards n${list.length} ${lang === 'en' ? 'en' : ''} ${Math.max(...list.map(w => w.length)) > (lang === 'en' ? 6 : 3) ? 'long' : ''}`;
+  cards.innerHTML = list.map(w => `<button class="c" data-w="${esc(w)}">${esc(w)}</button>`).join('');
+  $('prompt').innerHTML = from === 'auto' ? '仔細聽，是哪一個？ 👂' : '找找看，剛剛說的是哪一個？ 👀';
+  $('again').style.display = from === 'parent' ? 'none' : '';
+  $('peek').innerHTML = from === 'parent' ? `大人確認：聽到「<i id="peekW">${esc(word)}</i>」<button class="small" id="redo" style="padding:4px 10px;margin-left:6px">重說</button>` : '';
+  if (from === 'parent') { $('peekW').onclick = e => e.target.classList.toggle('show'); $('redo').onclick = listen; }
+  if (from !== 'parent') speak(word);
+}
+
+$('cards').addEventListener('click', e => {
+  const b = e.target.closest('.c'); if (!b || done || b.classList.contains('wrong')) return;
+  const w = b.dataset.w;
+  if (w === target) {
+    done = true; b.classList.add('right'); ding(); confetti();
+    if (tries === 0) { stars++; $('stars').textContent = stars; const s = $('stars'); s.classList.remove('pop'); void s.offsetWidth; s.classList.add('pop'); }
+    $('prompt').innerHTML = ['答對了！🎉', '好棒！👏', '太厲害了！🌟', '你真聰明！💯'][Math.floor(Math.random() * 4)];
+    if (opt.speak) setTimeout(() => speak(target), 250);
+    record(tries === 0);
+  } else {
+    tries++; b.classList.add('wrong'); boop();
+    $('prompt').innerHTML = '再試試看！💪';
+    if (opt.speakWrong) setTimeout(() => speak(lang === 'en' ? `this is ${w}` : `這是${w}`), 150);
+    if (tries === 1) { const k = `${lang}:${target}`; miss[k] = (miss[k] || 0) + 1; localStorage.wgMiss = JSON.stringify(miss); }
+  }
+});
+
+function record(first) {
+  hist.unshift({ w: target, ok: first }); hist.length = Math.min(hist.length, 12);
+  $('hist').innerHTML = hist.map(h => `<span class="${h.ok ? '' : 'x'}">${h.ok ? '✓' : '✗'} ${esc(h.w)}</span>`).join('');
+}
+
+function confetti() {
+  const box = $('yay');
+  for (let i = 0; i < 18; i++) {
+    const s = document.createElement('span');
+    s.textContent = ['⭐', '🌟', '✨', '🎈', '💛'][i % 5];
+    s.style.left = '50%'; s.style.top = '45%';
+    s.style.setProperty('--x', (Math.random() * 360 - 180) + 'px');
+    s.style.setProperty('--y', (Math.random() * -320 - 40) + 'px');
+    s.style.setProperty('--r', (Math.random() * 360) + 'deg');
+    box.appendChild(s); setTimeout(() => s.remove(), 1300);
+  }
+}
+
+// 隨機出題：常錯的詞比較容易被抽到
+function randomWord() {
+  const bank = lang === 'en' ? DATA.EN_WORDS : DATA.ZH_WORDS;
+  const missed = Object.entries(miss).filter(([k]) => k.startsWith(lang + ':')).map(([k]) => k.slice(3));
+  if (missed.length && Math.random() < .35) return missed[Math.floor(Math.random() * missed.length)];
+  let w; do { w = bank[Math.floor(Math.random() * bank.length)]; } while (w === target && bank.length > 1);
+  return w;
+}
+$('auto').onclick = () => { ac(); ask(randomWord(), 'auto'); };
+$('again').onclick = () => target && speak(target);
+
+// ---------- 大人說（語音辨識）----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+if (!SR) { $('say').style.display = 'none'; $('prompt').textContent = '按 🔊 隨機出題，或用打字出題！'; }
+
+function listen() {
+  if (!SR) return;
+  ac();
+  if (listening) { rec && rec.stop(); return; }
+  speechSynthesis?.cancel();
+  rec = new SR();
+  rec.lang = lang === 'en' ? 'en-US' : 'zh-TW';
+  rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 1;
+  let finalText = '';
+  rec.onstart = () => { listening = true; $('say').classList.add('listening'); $('say').textContent = '👂 聽著…（再按停止）'; $('prompt').textContent = lang === 'en' ? '請說一個英文單字' : '請說一個詞'; };
+  rec.onresult = e => {
+    let t = '';
+    for (const r of e.results) t += r[0].transcript;
+    finalText = t;
+    if (e.results[e.results.length - 1].isFinal) rec.stop();
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') $('prompt').textContent = '需要允許麥克風（iPhone 還要開啟「聽寫」功能）';
+    else if (e.error === 'no-speech') $('prompt').textContent = '沒聽到聲音，再按一次 🎤';
+  };
+  rec.onend = () => {
+    listening = false; $('say').classList.remove('listening'); $('say').textContent = '🎤 大人說';
+    if (finalText) ask(finalText, 'parent');
+  };
+  try { rec.start(); } catch (e) { listening = false; }
+}
+$('say').onclick = listen;
+
+$('kb').onclick = () => { $('typeBox').classList.toggle('show'); if ($('typeBox').classList.contains('show')) $('typed').focus(); };
+$('typeBox').onsubmit = e => { e.preventDefault(); ac(); const v = $('typed').value; $('typed').value = ''; $('typed').blur(); ask(v, 'typed'); };
+
+// ---------- 語言、設定 ----------
+function setLang(l) {
+  lang = l; localStorage.wgLang = l;
+  document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
+  $('cards').innerHTML = ''; target = null; $('peek').innerHTML = ''; $('again').style.display = 'none';
+  $('prompt').textContent = l === 'en' ? '大人按 🎤 說一個英文單字！' : '大人按 🎤 說一個詞，小朋友來找找看！';
+  $('typed').placeholder = l === 'en' ? '輸入英文單字' : '輸入要考的詞';
+}
+document.querySelectorAll('.lang button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
+
+function saveOpt() { localStorage.wgOpt = JSON.stringify(opt); }
+$('optN').value = opt.n; $('optSpeak').checked = opt.speak; $('optSpeakWrong').checked = opt.speakWrong;
+$('optN').onchange = e => { opt.n = Number(e.target.value); saveOpt(); };
+$('optSpeak').onchange = e => { opt.speak = e.target.checked; saveOpt(); };
+$('optSpeakWrong').onchange = e => { opt.speakWrong = e.target.checked; saveOpt(); };
+function renderMiss() {
+  const list = Object.entries(miss).filter(([k]) => k.startsWith(lang + ':')).sort((a, b) => b[1] - a[1]);
+  $('miss').innerHTML = list.length ? list.map(([k, v]) => `<button data-k="${esc(k.slice(3))}">${esc(k.slice(3))} ×${v}</button>`).join('') : '<span class="note">還沒有，繼續加油！</span>';
+}
+$('gear').onclick = () => { renderMiss(); $('settings').showModal(); };
+$('closeSet').onclick = () => $('settings').close();
+$('miss').onclick = e => { const w = e.target.dataset.k; if (w) { $('settings').close(); ac(); ask(w, 'auto'); } };
+$('resetMiss').onclick = () => { if (confirm('清除常錯紀錄？')) { for (const k of Object.keys(miss)) if (k.startsWith(lang + ':')) delete miss[k]; localStorage.wgMiss = JSON.stringify(miss); renderMiss(); } };
+
+setLang(lang);
+if (!SR) $('prompt').textContent = '按 🔊 隨機出題，或用打字出題！';
+speechSynthesis?.getVoices();
+</script>
+</body>
+</html>

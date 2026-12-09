@@ -2,8 +2,22 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<title>早餐店點餐</title>
-<meta http-equiv="refresh" content="0; url=public/tablet.html">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>語音小工具</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:24px; box-sizing:border-box;
+         background:#fff4d6; color:#3b2a1a; font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  a { display:flex; align-items:center; gap:16px; width:min(420px,100%); background:#fff; border-radius:22px; padding:20px 22px; text-decoration:none; color:inherit; box-shadow:0 6px 0 #f0d9a6; }
+  a:active { transform:translateY(4px); box-shadow:0 2px 0 #f0d9a6; }
+  a .e { font-size:44px; }
+  a b { font-size:22px; display:block; }
+  a small { color:#9a8467; font-size:15px; }
+</style>
 </head>
-<body><a href="public/tablet.html">前往點餐畫面</a></body>
+<body>
+  <h1>🎤 用說的就好</h1>
+  <a href="game/"><span class="e">🔤</span><span><b>聽聽看，選選看</b><small>認字遊戲：大人說，小朋友找出正確的國字或英文字</small></span></a>
+  <a href="public/tablet.html"><span class="e">🍳</span><span><b>早餐店點餐</b><small>客人對麥克風點餐，平板即時出單</small></span></a>
+</body>
 </html>
