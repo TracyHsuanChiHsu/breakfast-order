@@ -149,13 +149,41 @@ const ding = () => tone([660, 880, 1320]);
 const boop = () => tone([300, 220], .12, 'sine');
 
 // ---------- 唸出來（系統語音）----------
+// 自動挑最好聽的聲音：高品質 > 增強 > 一般；避開 iPhone/Mac 的搞笑聲音（Albert、Bells、Grandpa…）和粵語
+const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)/i;
+const voiceCache = {};
+function voiceScore(v, l) {
+  const lg = v.lang.replace('_', '-').toLowerCase(), id = (v.voiceURI || '') + ' ' + v.name;
+  if (NOVELTY.test(v.name) || /eloquence|speech\.synthesis\.voice/i.test(id)) return -1;
+  let s;
+  if (l === 'en') s = lg === 'en-us' ? 100 : /^en-(gb|au|ie|ca|nz)/.test(lg) ? 60 : lg.startsWith('en') ? 30 : -1;
+  else s = lg === 'zh-tw' ? 100 : /^zh-(cn|hans)|^cmn/.test(lg) ? 40 : -1; // 粵語(zh-HK)不用
+  if (s < 0) return -1;
+  if (/premium|高品質|優質/i.test(id)) s += 30;
+  else if (/enhanced|增強|強化/i.test(id)) s += 20;
+  else if (/natural|neural|online/i.test(id)) s += 25; // Edge 的自然語音
+  else if (/google/i.test(id)) s += 15; // Chrome 的 Google 語音
+  if (l === 'en' && /samantha/i.test(v.name)) s += 10;
+  else if (l === 'en' && /^(ava|zoe|allison|susan|nicky|evan|tom)/i.test(v.name)) s += 8;
+  if (l !== 'en' && /meijia|美佳/i.test(v.name)) s += 10;
+  return s;
+}
+function pickVoice(l) {
+  if (l in voiceCache) return voiceCache[l];
+  const list = speechSynthesis.getVoices();
+  if (!list.length) return null; // 聲音清單還沒載入，先用系統預設
+  let best = null, bs = -1;
+  for (const v of list) { const sc = voiceScore(v, l); if (sc > bs) { bs = sc; best = v; } }
+  return (voiceCache[l] = best);
+}
+if ('speechSynthesis' in window) speechSynthesis.addEventListener?.('voiceschanged', () => { for (const k in voiceCache) delete voiceCache[k]; });
 function speak(text, l = lang, onend) {
   if (!('speechSynthesis' in window)) { onend && onend(); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = l === 'en' ? 'en-US' : 'zh-TW';
   u.rate = l === 'en' ? .8 : .85;
-  const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === u.lang);
+  const v = pickVoice(l);
   if (v) u.voice = v;
   if (onend) { let fired = false; const f = () => { if (!fired) { fired = true; onend(); } }; u.onend = f; u.onerror = f; setTimeout(f, 4000); }
   speechSynthesis.speak(u);
